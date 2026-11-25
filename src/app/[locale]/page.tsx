@@ -9,7 +9,7 @@ import Sidebar from "../../components/sidebar";
 const competitions = [
   {
     name: "FC27",
-    detail: "Weekly divisions, fixtures and promotion races.",
+    detail: "Platinum and Gold divisions from Week 2.",
     icon: Trophy,
     accent: "border-violet-400/35 bg-violet-400/[0.045] text-violet-200",
   },

@@ -6,6 +6,11 @@ import Sidebar from "../../../components/sidebar";
 import Footer from "../../../components/footer";
 import playersData from "../../../data/fc27-season-1-public.json";
 import fixturesData from "../../../data/fc27-season-1-week-1-public.json";
+import {
+  weekTwoAnnouncement,
+  weekTwoDivisions,
+  weekTwoPlayerCount,
+} from "../../../data/fc27-season-1-week-2";
 
 const divisionStyles = {
   Platinum: "border-violet-300 bg-violet-300 text-[#100c17]",
@@ -147,8 +152,8 @@ export default function LeaguesPage() {
             <div className="mx-auto max-w-6xl">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[
-                  [String(playersData.players.length), "Players"],
-                  ["3", "Divisions"],
+                  [String(weekTwoPlayerCount), "Week 2 players"],
+                  [String(weekTwoDivisions.length), "Divisions from Week 2"],
                   ["4", "Season weeks"],
                   [String(fixturesData.fixtures.length), "Week 1 fixtures"],
                 ].map(([value, label]) => (
@@ -162,12 +167,47 @@ export default function LeaguesPage() {
                 ))}
               </div>
 
+              <section className="mt-10 border border-violet-300/20 bg-[#171020] p-5 md:p-7">
+                <h2 className="text-2xl font-black text-white">
+                  Week 2 divisions
+                </h2>
+                <p className="mt-2 text-white/70">
+                  From Week 2, FC27 Season 1 runs with two divisions, Platinum
+                  and Gold. On 28–29 November, play each opponent in your
+                  division twice, once at home and once away.
+                </p>
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                  {weekTwoDivisions.map(({ name, players, fixturesUrl }) => (
+                    <div key={name} className="border border-white/15 p-4">
+                      <h3 className="font-bold text-white">{name}</h3>
+                      <ul className="mt-2 space-y-1 text-sm text-white/75">
+                        {players.map((player) => (
+                          <li key={player}>{player}</li>
+                        ))}
+                      </ul>
+                      <a
+                        href={fixturesUrl}
+                        className="mt-4 inline-block text-sm font-semibold text-violet-200 underline"
+                      >
+                        {name} Week 2 fixtures on Discord
+                      </a>
+                    </div>
+                  ))}
+                </div>
+                <a
+                  href={weekTwoAnnouncement}
+                  className="mt-4 inline-block text-sm font-semibold text-violet-200 underline"
+                >
+                  Read the Week 2 announcement on Discord
+                </a>
+              </section>
+
               <div className="mt-10 grid gap-6 lg:grid-cols-[1.45fr_0.75fr]">
                 <div className="border border-violet-300/20 bg-gradient-to-br from-[#21142f] via-[#15101d] to-[#100b18] p-5 md:p-7">
                   <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
                     <div>
                       <p className="text-xs font-bold tracking-widest text-amber-300 uppercase">
-                        Week 1
+                        Week 1 archive
                       </p>
                       <h2 className="mt-1 text-2xl font-black text-white">
                         Divisions and fixtures
@@ -251,10 +291,10 @@ export default function LeaguesPage() {
                   </InfoCard>
                   <InfoCard
                     icon={Shield}
-                    title="Weekly movement"
+                    title="Week 1 divisions"
                   >
-                    The top two in Gold and Silver move up. The bottom two in
-                    Platinum and Gold move down after Weeks 1–3.
+                    Week 1 used Platinum, Gold and Silver. See the Week 2
+                    rosters above for the updated placements.
                   </InfoCard>
                   <InfoCard
                     icon={Trophy}
