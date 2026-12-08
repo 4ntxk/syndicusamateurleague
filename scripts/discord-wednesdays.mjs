@@ -3,7 +3,8 @@ import path from "node:path";
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } from "discord.js";
 
-const channelId = "1579572758801682432";
+export const wednesdayChannelId = "1579572758801682432";
+export const isWednesdayButton = (id) => id === "wednesday:join" || id === "wednesday:leave";
 export const resultsGuide = {
   title: "Report your match result",
   color: 0x8b5cf6,
@@ -24,18 +25,18 @@ const londonTime = new Intl.DateTimeFormat("en-GB", {
 
 export function startWednesdaySignups(client, runtimeDirectory, state, initialEvent) {
   const file = path.join(runtimeDirectory, "wednesday-signups.json");
-  let event = state ? initialEvent : fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
-  const save = async () => {
+  const event = state ? initialEvent : fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  const persist = async (value) => {
     if (state) {
       try {
-        await state.write("wednesday-signups", event);
+        await state.write("wednesday-signups", value);
       } catch (error) {
         console.error("Could not save Wednesday signups:", error.message);
         process.exit(1);
       }
       return;
     }
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(event, null, 2));
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2));
     fs.renameSync(`${file}.tmp`, file);
   };
   let queue = Promise.resolve();
@@ -44,9 +45,17 @@ export function startWednesdaySignups(client, runtimeDirectory, state, initialEv
     queue = pending.catch((error) => console.error("Wednesday signups:", error));
     return pending;
   };
+  const signups = createWednesdaySignups(client, event, persist, true, run);
+  client.on("interactionCreate", signups.handle);
+  void signups.tick().catch(() => {});
+  setInterval(() => void signups.tick().catch(() => {}), 60_000);
+}
 
+export function createWednesdaySignups(client, initialEvent, persist, refresh = false, run = (task) => task()) {
+  let event = initialEvent;
+  const save = () => persist(event);
   const updatePost = async () => {
-    const channel = await client.channels.fetch(channelId);
+    const channel = await client.channels.fetch(wednesdayChannelId);
     const time = Math.floor(event.start / 1000);
     const open = Date.now() < event.start;
     const players = event.players.slice(0, 8);
@@ -143,7 +152,7 @@ export function startWednesdaySignups(client, runtimeDirectory, state, initialEv
     await save();
   };
 
-  let needsRefresh = true;
+  let needsRefresh = refresh;
   const tick = () => run(async () => {
     const now = new Date();
     if (event && now.getTime() >= event.start) {
@@ -163,15 +172,15 @@ export function startWednesdaySignups(client, runtimeDirectory, state, initialEv
       event = { start: day.getTime(), players: [], messageId: null, closed: false };
       await save();
     }
-    if (!event.messageId || needsRefresh) {
+    if (!event.messageId || !event.resultsGuideId || needsRefresh) {
       await updatePost();
       needsRefresh = false;
     }
   });
 
-  client.on("interactionCreate", async (interaction) => {
-    if (!interaction.isButton() || interaction.channelId !== channelId ||
-        !["wednesday:join", "wednesday:leave"].includes(interaction.customId)) return;
+  const handle = async (interaction) => {
+    if (!interaction.isButton() || interaction.channelId !== wednesdayChannelId ||
+        !isWednesdayButton(interaction.customId)) return;
     try {
       await interaction.deferReply({ flags: 64 });
       await run(async () => {
@@ -195,14 +204,12 @@ export function startWednesdaySignups(client, runtimeDirectory, state, initialEv
           `You’re #${index - 7} on the waitlist.`);
       });
     } catch (error) {
-      console.error("Wednesday signup interaction:", error);
+      console.error("Wednesday signup interaction:", error.message);
       if (interaction.deferred) {
         await interaction.editReply("The signup post could not be refreshed. Please try again.")
           .catch(console.error);
       }
     }
-  });
-
-  void tick().catch(() => {});
-  setInterval(() => void tick().catch(() => {}), 60_000);
+  };
+  return { tick, handle };
 }

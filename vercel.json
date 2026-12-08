@@ -1,11 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "daemons": {
-    "sal-league-manager": {
-      "root": ".",
-      "entrypoint": "Dockerfile.discord",
-      "instances": { "fra1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } }
-    }
-  }
+  "crons": [
+    { "path": "/api/discord/wednesday-schedule", "schedule": "30 18,19 * * 3" },
+    { "path": "/api/discord/wednesday-schedule", "schedule": "5 0 * * 4" }
+  ]
 }
