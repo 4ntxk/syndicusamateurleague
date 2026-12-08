@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!scripts/
+!scripts/discord-bot.mjs
+!scripts/discord-lib.mjs
+!scripts/discord-state.mjs
+!scripts/discord-wednesdays.mjs
+!prisma/
+!prisma/discord-bot-state.sql
+!Dockerfile.discord

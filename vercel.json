@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "daemons": {
+    "sal-league-manager": {
+      "root": ".",
+      "entrypoint": "Dockerfile.discord",
+      "instances": { "fra1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } }
+    }
+  }
+}

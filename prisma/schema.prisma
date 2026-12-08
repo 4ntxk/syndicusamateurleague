@@ -27,6 +27,11 @@ model Post {
     @@index([name])
 }
 
+model DiscordBotState {
+    key   String @id
+    value Json
+}
+
 model FC27Result {
     id             String   @id @default(cuid())
     fixtureId      String   @unique

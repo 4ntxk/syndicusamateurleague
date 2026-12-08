@@ -1,0 +1,9 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+COPY scripts/discord-bot.mjs scripts/discord-lib.mjs scripts/discord-state.mjs scripts/discord-wednesdays.mjs ./scripts/
+COPY prisma/discord-bot-state.sql ./prisma/
+ENV DISCORD_STATE_BACKEND=neon
+USER node
+CMD ["node", "scripts/discord-bot.mjs"]

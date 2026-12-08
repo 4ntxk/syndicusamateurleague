@@ -16,6 +16,8 @@ import {
 } from "discord.js";
 
 import { getDiscordConfig } from "./discord-lib.mjs";
+import { connectDiscordState } from "./discord-state.mjs";
+import { startWednesdaySignups } from "./discord-wednesdays.mjs";
 
 const config = getDiscordConfig();
 const dataPath = (...parts) => path.resolve(process.cwd(), ...parts);
@@ -23,28 +25,55 @@ const seasonPath = dataPath("src", "data", "fc27-season-1-players.json");
 const fixturesPath = dataPath("src", "data", "fc27-season-1-week-1.json");
 const runtimeDirectory = dataPath(".discord-data");
 const reportsPath = path.join(runtimeDirectory, "fc27-reports.json");
-
-fs.mkdirSync(runtimeDirectory, { recursive: true });
-if (!fs.existsSync(reportsPath)) {
-  fs.writeFileSync(reportsPath, '{"reports":[]}\n', "utf8");
-}
+const resultsApiUrl =
+  process.env.FC27_RESULTS_API_URL ??
+  "https://syndicusamateurleague.vercel.app/api/fc27/results";
 
 const readJson = (filePath) => JSON.parse(fs.readFileSync(filePath, "utf8"));
-const readReports = () => readJson(reportsPath);
-const writeReports = (data) =>
+const cloud = process.env.DISCORD_STATE_BACKEND === "neon";
+const databaseUrl = process.env.DATABASE_URL;
+if (cloud && (!databaseUrl || !process.env.FC27_RESULTS_SYNC_SECRET)) {
+  throw new Error("Missing database URL or result sync secret for the hosted Discord bot.");
+}
+const state = cloud ? await connectDiscordState(databaseUrl, config.guildId) : null;
+const initialEvent = state ? await state.read("wednesday-signups") : undefined;
+const cloudReports = state ? await state.read("fc27-reports") : null;
+const roster = state ? await state.read("fc27-roster") : null;
+const fixtures = state ? await state.read("fc27-fixtures") : null;
+if (!state) {
+  fs.mkdirSync(runtimeDirectory, { recursive: true });
+  if (!fs.existsSync(reportsPath)) {
+    fs.writeFileSync(reportsPath, '{"reports":[]}\n', "utf8");
+  }
+}
+const readReports = () => cloudReports ?? readJson(reportsPath);
+const writeReports = async (data) => {
+  if (state) {
+    try {
+      await state.write("fc27-reports", data);
+    } catch (error) {
+      console.error("Could not save FC27 reports:", error.message);
+      process.exit(1);
+    }
+    return;
+  }
   fs.writeFileSync(reportsPath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+};
 
 const syncConfirmedResult = async (report) => {
+  if (report.test) return;
+
   const secretPath = path.join(runtimeDirectory, "fc27-sync-secret.txt");
   const secret =
     process.env.FC27_RESULTS_SYNC_SECRET ||
     (fs.existsSync(secretPath)
       ? fs.readFileSync(secretPath, "utf8").trim()
       : undefined);
-  const apiUrl = process.env.FC27_RESULTS_API_URL;
-  if (!secret || !apiUrl || report.test) return;
+  if (!secret) {
+    throw new Error("FC27 result sync secret is not configured.");
+  }
 
-  const response = await fetch(apiUrl, {
+  const response = await fetch(resultsApiUrl, {
     method: "POST",
     headers: {
       authorization: `Bearer ${secret}`,
@@ -167,8 +196,16 @@ const client = new Client({
 });
 
 client.once(Events.ClientReady, (readyClient) => {
-  console.log(`SAL League Manager connected as ${readyClient.user.tag}.`);
+  console.log(`SAL League Manager connected as ${readyClient.user.tag} (${cloud ? "Neon" : "local"}).`);
+  startWednesdaySignups(readyClient, runtimeDirectory, state, initialEvent);
 });
+if (state) {
+  process.once("SIGTERM", async () => {
+    await client.destroy();
+    await state.close();
+    process.exit(0);
+  });
+}
 
 const reportButtons = (reportId, disabled = false) =>
   new ActionRowBuilder().addComponents(
@@ -245,12 +282,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
       report.status = action === "fc27-confirm" ? "confirmed" : "disputed";
       report.reviewedAt = new Date().toISOString();
       report.reviewedByUserId = interaction.user.id;
-      writeReports(data);
+      await writeReports(data);
       if (report.status === "confirmed") {
         try {
           await syncConfirmedResult(report);
         } catch (error) {
-          console.error("Confirmed result could not sync to the website:", error);
+          console.error(
+            "Confirmed result could not sync to the website:",
+            error,
+          );
         }
       }
       await interaction.update({
@@ -277,29 +317,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
             .setTitle("SAL League Manager commands")
             .setColor(0x8b5cf6)
             .setDescription(
-              "Commands work anywhere on the SAL server. Start typing `/` and select SAL League Manager.",
+              "Use **Join** or **Leave** in <#1579572758801682432> for Ultimate Team Wednesdays. Find your matches and post results in the weekly thread.",
             )
             .addFields(
-              {
-                name: "General",
-                value:
-                  "`/sal-help` — show this guide\n`/sal-status` — check whether the bot is online",
-              },
-              {
-                name: "FC27",
-                value:
-                  "`/fc27-roster [division]` — view registered players\n`/fc27-fixtures [division]` — view Week 1 fixtures\n`/fc27-report` — report a result with a screenshot",
-              },
-              {
-                name: "How to report a result",
-                value:
-                  "Use the exact fixture ID from `/fc27-fixtures`. Enter your score, the opponent's score and attach the final-score screenshot. The opponent then confirms or disputes the report.",
-              },
-              {
-                name: "Need assistance?",
-                value:
-                  "Use `#fc27-support`, `#lol-support` or `#questions`. Never post passwords, account credentials or private personal information.",
-              },
+              { name: "General commands", value: "`/sal-help` shows this guide. `/sal-status` checks whether the bot is online." },
+              { name: "Questions", value: "Use <#1550453213117939802> or contact an organiser privately if you need to share sensitive evidence." },
             ),
         ],
         ephemeral: true,
@@ -315,7 +337,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
     if (interaction.commandName === "fc27-roster") {
       const division = interaction.options.getString("division");
-      const players = readJson(seasonPath).players.filter(
+      const players = (roster ?? readJson(seasonPath)).players.filter(
         (player) => !division || player.division === division,
       );
       await replyLines(
@@ -329,12 +351,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
     if (interaction.commandName === "fc27-fixtures") {
       const division = interaction.options.getString("division");
-      const fixtures = readJson(fixturesPath).fixtures.filter(
+      const divisionFixtures = (fixtures ?? readJson(fixturesPath)).fixtures.filter(
         (fixture) => !division || fixture.division === division,
       );
       await replyLines(
         interaction,
-        fixtures.map(
+        divisionFixtures.map(
           (fixture) =>
             `**${fixture.id}** · ${fixture.homeDiscordUsername} vs ${fixture.awayDiscordUsername}`,
         ),
@@ -365,10 +387,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
         test: true,
         createdAt: new Date().toISOString(),
       };
-      const resultsForumName = `${fixture.division.toLowerCase()}-results`;
       const resultsForum = interaction.guild.channels.cache.find(
         (channel) =>
-          channel.name === resultsForumName && channel.isThreadOnly(),
+          channel.name === "fc27-results" && channel.isThreadOnly(),
       );
       if (!resultsForum) throw new Error("#fc27-results forum was not found.");
 
@@ -386,7 +407,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       });
       report.threadId = thread.id;
       data.reports.push(report);
-      writeReports(data);
+      await writeReports(data);
       await interaction.editReply(
         `Test report created: <#${thread.id}>. This does not affect fixtures or standings.`,
       );
@@ -404,7 +425,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       true,
     );
     const screenshot = interaction.options.getAttachment("screenshot", true);
-    const fixture = readJson(fixturesPath).fixtures.find(
+    const fixture = (fixtures ?? readJson(fixturesPath)).fixtures.find(
       (candidate) => candidate.id === fixtureId,
     );
 
@@ -491,7 +512,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     });
     report.threadId = thread.id;
     data.reports.push(report);
-    writeReports(data);
+    await writeReports(data);
     await interaction.editReply(`Result submitted: <#${thread.id}>`);
   } catch (error) {
     console.error(error);
